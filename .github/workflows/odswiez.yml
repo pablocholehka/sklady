@@ -1,0 +1,42 @@
+name: Odśwież składy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 0 * * *"
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: strona
+jobs:
+  strona:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.wdrozenie.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pobierz dane z PLK
+        env:
+          PLK_KLUCZ: ${{ secrets.PLK_KLUCZ }}
+        run: python3 pobierz.py
+      - name: Przygotuj stronę
+        run: |
+          mkdir strona
+          cp index.html perony.json ikona.png dane.json strona/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: strona
+      - id: wdrozenie
+        uses: actions/deploy-pages@v5
+      - name: Zapisz datę (GitHub wyłącza harmonogram po 60 dniach ciszy)
+        run: |
+          TZ=Europe/Warsaw date +%F > ostatnia-aktualizacja.txt
+          git config user.name "automat"
+          git config user.email "automat@users.noreply.github.com"
+          git add ostatnia-aktualizacja.txt
+          git diff --cached --quiet || (git commit -m "Aktualizacja danych" && git push)
