@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<title>Składy pociągów</title>
+<meta name="claude:search" content="Przeglądarka planowych składów pociągów PKP Intercity: wyszukiwanie po numerze, nazwie lub stacji, osobna grafika składów wagonowych i zespołów trakcyjnych, ikony usług przy wagonach podświetlanie wagonów z wybraną usługą oraz rozkład ze stacjami, godzinami, peronami i schematyczną mapką peronów i torów z zaznaczonym pociągiem. Pokazuje prawdziwe dane z jednego dnia lub z wczytanego pliku JSON z API Otwarte Dane Kolejowe PKP PLK. Żółty wygląd dworcowego plakatu odjazdów. Zestawienia pociągów, train composition viewer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="apple-touch-icon" href="ikona.png"><link rel="icon" href="ikona.png"><meta name="apple-mobile-web-app-title" content="Składy">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191813);--ink:light-dark(#16150f,#f6f2e2);--top:light-dark(#ffd91a,#4a3e00);--soft:light-dark(#f3f0e4,#29271e);--line:light-dark(#cfcab6,#4b483a);--red:light-dark(#c4141c,#ff8078);--mut:light-dark(#5c584a,#b9b39c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,Arial,sans-serif;overflow-x:clip}
+.in{max-width:1100px;margin:auto;padding:0 16px}
+h1,h2,h3,.num{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,input,.file{font:inherit;color:inherit;min-height:44px}button,.file{cursor:pointer}
+:focus-visible,.file:focus-within{outline:3px solid var(--red);outline-offset:2px}
+.mut{color:var(--mut);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{background:var(--top);padding:18px 0 22px}
+.top h1{font-size:24px}
+.top h2{font-size:clamp(34px,9vw,52px);margin-top:16px}
+.top p{margin:4px 0 0}
+#rel{font-size:18px;font-weight:600}
+#veh{font-weight:600}
+#find{position:relative;margin-top:12px;max-width:560px}
+#q{width:100%;border:2px solid var(--ink);border-radius:8px;background:var(--bg);padding:8px 14px}
+#list{position:absolute;z-index:5;inset:calc(100% + 4px) 0 auto;max-height:60vh;overflow-y:auto;background:var(--bg);border:2px solid var(--ink);border-radius:8px}#list p{margin:10px}
+#train{display:flex;overflow-x:auto;padding:20px 16px 8px;max-width:1100px;margin:auto}
+.w{flex:none;width:164px;background:none;border:0;padding:0;text-align:center;transition:opacity .2s;display:flex;flex-direction:column;align-items:center}
+.w>svg{display:block;width:100%}.w .num{font-size:28px;margin-top:4px}.w small{font-size:14px;line-height:1.2}
+.ic{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:6px;padding:0 8px}
+.i{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;background:light-dark(#16150f,#f6f2e2);color:light-dark(#fff,#16150f);font-size:13px;font-weight:600;flex:none}
+.i svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.i.hit{background:var(--red)}
+.w.off{opacity:.25}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tabs button,#svc button{border:2px solid var(--ink);background:none;border-radius:4px;padding:6px 12px;text-align:start}
+.tabs [aria-pressed=true],#svc [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+<header class="top"><div class="in"><h1>Składy pociągów</h1>
+<div id="find"><input id="q" type="search" aria-label="Szukaj pociągu" aria-controls="list" placeholder="Numer, nazwa lub stacja" autocomplete="off" enterkeyhint="search"><div id="list" hidden></div></div>
+<h2 id="name">Wczytuję pociągi…</h2><p id="rel"></p><p id="veh"></p><p id="meta"></p><div class="tabs" id="tabs"></div></div>
+<div class="in"><p id="dir" style="margin:14px 0 -12px;font-size:14px;font-weight:600"></p></div>
+<div id="train" tabindex="0" aria-label="Wagony w kolejności"></div>
+<div class="in"><p id="src" style="font-size:14px"></p></div></header>
+<style>
+main.in{display:grid;gap:32px;padding-block:24px 40px}
+@media(min-width:900px){main.in{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:48px}}
+h3{font-size:26px;margin-bottom:10px}
+#sw{display:flex;gap:8px}#sw button{flex:1;border:2px solid var(--ink);border-radius:8px;background:none;font-weight:600}#sw [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(max-width:899px){main:not(.tt) #tt,main.tt #wg{display:none}}
+@media(min-width:900px){#sw{display:none}#wg{grid-row:span 2}main.in{grid-template-rows:auto 1fr}}
+#stops{list-style:none;margin:0;padding:0}
+#stops li{display:grid;grid-template-columns:58px 20px minmax(0,1fr);gap:8px;position:relative;padding:9px 0}
+#stops .t{text-align:end;font-variant-numeric:tabular-nums;line-height:1.35}#stops .t b{font-size:18px;font-weight:600;display:block}
+#stops li::before{content:"";position:absolute;left:74px;top:0;bottom:0;width:4px;background:var(--ink)}#stops li:first-child::before{top:20px}#stops li:last-child::before{bottom:calc(100% - 20px)}
+#stops i{width:16px;height:16px;border-radius:50%;background:var(--bg);border:4px solid var(--ink);margin:6px 0 0 2px;z-index:1}#stops .chg i{border-color:var(--red)}
+#stops p{margin:0}
+#stops li.has{cursor:pointer}#stops .mb{border:1.5px solid var(--line);background:none;border-radius:8px;min-height:44px;padding:4px 12px;font-size:14px;font-weight:600;float:right;margin:0 0 0 8px}#stops .mb[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+#stops .map{grid-column:1/-1;z-index:1;background:var(--bg);border:2px solid var(--ink);border-radius:8px;padding:12px;margin:4px 0 8px;cursor:default}
+#stops .map svg{display:block;width:100%;max-width:560px;margin:8px auto 4px}#stops .map svg text{font:600 13px Barlow,Arial,sans-serif;fill:var(--ink)}
+#stops .map .pf{fill:light-dark(#d9d3bd,#5b5643)}#stops .map .pf.me{fill:var(--top)}#stops .map .tr{stroke:var(--mut);stroke-width:2.5}#stops .map .on{stroke:var(--red);stroke-width:4}#stops .map svg .rt{fill:var(--red);font-weight:700}#stops .map svg .q{fill:var(--mut);font-weight:400}
+#stops .map .trn{fill:var(--red)}#stops .map svg .tt{fill:light-dark(#fff,#191813)}#stops .chg em{font-style:normal;color:var(--red);font-weight:600;font-size:14px}
+#svc{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}#svc button{border-color:var(--line);display:flex;align-items:center;gap:8px;border-radius:8px}
+#rows .s{display:inline-flex;align-items:center;gap:6px;margin:4px 12px 0 0}
+#rows{list-style:none;margin:0;padding:0}
+#rows li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;padding:12px 8px;border-top:1px solid var(--line);scroll-margin:20px}
+#rows li.on{background:var(--soft)}#rows .num{font-size:30px}#rows b{font-weight:600}#rows p{margin:2px 0 0}
+#list button{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 8px}
+#list .num{font-size:20px;color:var(--red)}#list [aria-current=true]{background:var(--soft)}
+.file{display:inline-flex;align-items:center;background:var(--ink);color:var(--bg);border-radius:4px;padding:8px 16px;font-weight:600;position:relative}
+.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+#back{border:0;background:none;text-decoration:underline}
+footer{border-top:1px solid var(--line);padding:16px 0 32px}
+</style>
+<main class="in tt">
+<div id="sw"><button data-v="tt" aria-pressed="true">Rozkład</button><button data-v="" aria-pressed="false">Wagony</button></div>
+<section id="wg"><h3>Wagony</h3><p class="mut" id="svh" style="margin:0 0 10px">Wybierz usługę, a na rysunku zostaną wagony, które ją mają.</p><div id="svc"></div><p id="ex" style="margin:0 0 14px"></p><ol id="rows"></ol></section>
+<section id="tt"><h3>Rozkład</h3><p class="mut" id="mh" style="margin:0 0 6px" hidden>Dotknij „Mapka”, żeby zobaczyć perony i tor, na którym staje pociąg.</p><ol id="stops"></ol></section>
+<section hidden><h3>Inny dzień</h3><p style="margin-top:0">Wczytaj plik JSON pobrany z API PLK. Zostaje tylko w tej przeglądarce.</p>
+<label class="file">Wczytaj plik<input id="f" type="file" accept=".json,application/json,text/plain"></label> <button id="back" hidden>Wróć do danych z aplikacji</button><p id="msg" role="status"></p></section>
+</main>
+<footer><div class="in mut">Składy planowe; rzeczywiste zestawienie może się różnić. Źródło rozkładu i składów: PKP Polskie Linie Kolejowe S.A. Mapki peronów: © autorzy <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a>, licencja ODbL.</div></footer>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// --- odczyt danych: pełna odpowiedź /api/v1/schedules z PLK (puste pola są w niej pomijane) ---
+let R=[],per='',dS={},dT={},dW={},cur=null,ci=0,svc=null;
+const dict=(d,ks,vs)=>{const o={};if(!d)return o;const val=v=>v&&typeof v=='object'?vs.map(k=>v[k]).find(x=>x!=null):v;
+ if(Array.isArray(d))d.forEach(x=>{const k=ks.map(k=>x?.[k]).find(v=>v!=null);if(k!=null)o[k]=val(x)});else for(const k in d)o[k]=val(d[k]);return o};
+function load(data){const out=[];let D={};
+ (function walk(x,n){if(!x||typeof x!='object'||n>6)return;if(Array.isArray(x)){x.forEach(y=>walk(y,n+1));return}
+  if(x.dictionaries)D=x.dictionaries;if('orderId'in x&&('compositions'in x||'stations'in x)){out.push(x);return}
+  for(const k in x)if(k!='dictionaries')walk(x[k],n+1)})(data,0);
+ if(!out.length)throw Error('Nie widzę w tym pliku pociągów. Potrzebna jest odpowiedź z /api/v1/schedules w pełnej wersji (nie „shortened”).');
+ if(!out.some(r=>r.compositions?.some(c=>c.wagons?.length)))throw Error('W pliku są pociągi, ale bez składów. Dodaj do adresu withCompositions=true.');
+ const ok=out.sort((a,b)=>(parseInt(a.nationalNumber)||1e9)-(parseInt(b.nationalNumber)||1e9));per=String(data.period?.from||'').slice(0,10).split('-').reverse().join('.');
+ R=ok;dS=dict(D.services,['code'],['description','name']);dT=dict(D.stations,['stationId','id'],['name','stationName']);dW=dict(D.wagonTypes,['code'],['description','name']);
+ cur=R.find(r=>r.nationalNumber=='38135')||R[0];ci=0;svc=null}
+const stn=s=>s?(s.stationName||dT[s.stationId]||'stacja '+s.stationId):'?',t=x=>x?String(x).replace(/^\d+\./,'').slice(0,5):'';
+const no=r=>[r.commercialCategorySymbol,r.nationalNumber||r.internationalDepartureNumber].filter(Boolean).join(' ');
+const srt=(a,k)=>[...(a||[])].sort((x,y)=>x[k]-y[k]),ends=r=>{const s=srt(r.stations,'orderNumber');return[s[0],s.at(-1)]};
+const tn=w=>w.typeName||dW[w.typeCode]||'wagon';
+// krótkie nazwy usług PLK; reszta pokazuje pełny opis ze słownika
+const SN={KLIMA:'Klimatyzacja',WIFI:'Wi-Fi',WIFI1:'Wi-Fi',WIFIB:'Wi-Fi',ROWT:'Rowery',ROWT1:'Rowery',ROWN:'Rowery, mało miejsc',ROWN1:'Rowery, mało miejsc',ROWO:'Rowery, mało miejsc',RWN:'Rowery, mało miejsc',INWA1:'Wózki, z windą lub rampą',INWR1:'Wózki, bez windy',INWAW:'Wózki, bez windy',US1:'WARS',REST:'WARS',BAR:'WARS',VENDI:'Automat z przekąskami',BAGD:'Duży bagaż',CISZA:'Strefa ciszy',BABP:'Przewijak',BABY:'Przedział dla małych dzieci',BABY1:'Przedział dla małych dzieci',NIEW:'Oznaczenia Braille’a',WSYP:'Miejsca sypialne',WLEZ:'Miejsca do leżenia',WLEZ2:'Leżenie, dla osób na wózkach',CATE1:'Minibar na części trasy'};
+const sn=c=>SN[c]||String(dS[c]||c).replace(/^./,x=>x.toUpperCase());
+const K1=['K1WAG','KWAG'],K2=['K2WAG','KWAG2','KWO2'],HID=[...K1,...K2,'REZM','REZM1','REZO','REZF','REZF1','REZN','EZT','ASZ','AKZ','AKZ1'],has=(o,...c)=>c.some(x=>o.services?.includes(x));
+const svs=w=>[...new Set((w.services||[]).filter(c=>!HID.includes(c)))];
+// lokomotyw PLK nie podaje; EZT i autobusy szynowe są oznaczone usługą całego składu
+const isT=c=>has(c,'EZT','ASZ'),dec=w=>Math.floor((parseInt(w.handNumber)||0)/10);
+const heads=ws=>ws.map((w,i)=>({L:!i||dec(ws[i-1])!=dec(w),R:i==ws.length-1||dec(ws[i+1])!=dec(w)}));
+function about(r,c,ws){if(!ws.length)return'PLK nie podaje składu tego pociągu.';if(!isT(c))return'Skład wagonowy';
+ const n=heads(ws).filter(h=>h.L).length;return(has(c,'ASZ')&&!has(c,'EZT')?'Autobus szynowy':'Zespół trakcyjny')+(r.commercialCategorySymbol=='EIP'?': ED250 Pendolino':'')+(n>1?`, połączone zespoły: ${n}`:'')}
+const IC=[[/klimat/,'<path d="M12 3v18M4 7.5l16 9M20 7.5l-16 9"/>'],[/gniazd|230/,'<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>'],[/wi-?fi|internet|wlan/,'<path d="M3 9a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 17a3 3 0 0 1 4 0"/>'],[/rower/,'<circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M6 16l4-8h6l2 8M10 8l3 8h-7M15 5h2"/>'],[/niepełnospr|wózk/,'<circle cx="10" cy="4" r="1.5"/><path d="M10 8v6h6l3 6M10 10h5M8 12a5 5 0 1 0 6 7"/>'],[/gastro|restaur|barow|bufet|wars/,'<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-3 7-3 10h3"/>'],[/dzie[cn]|dziec|rodzin/,'<circle cx="12" cy="12" r="8"/><path d="M9 10v.5M15 10v.5M9 14a4 4 0 0 0 6 0"/>'],[/braille/,'<g fill="currentColor"><circle cx="8" cy="5" r="1.2"/><circle cx="16" cy="5" r="1.2"/><circle cx="8" cy="12" r="1.2"/><circle cx="16" cy="19" r="1.2"/></g>'],[/automat/,'<path d="M6 3h12v18H6zM9 6h4v7H9zM16 7v2M9 17h6"/>'],[/przewijak/,'<path d="M3 17h18M5 17v4M19 17v4M9 13h8a3 3 0 0 0-3-3H9"/><circle cx="6.5" cy="11.5" r="2"/>'],[/cisz|cich/,'<path d="M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4"/>'],[/sypial|leżen|kuszet/,'<path d="M3 5v14M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-8v6"/><circle cx="6.5" cy="12" r="1.5"/>'],[/bagaż/,'<path d="M5 8h14v12H5zM9 8V4h6v4"/>']];
+const ico=(c,hit)=>{const n=sn(c),f=IC.find(x=>x[0].test(n.toLowerCase()));return`<span class="i${hit?' hit':''}" title="${esc(n)}">${f?`<svg viewBox="0 0 24 24" aria-hidden="true">${f[1]}</svg>`:esc(String(c).slice(0,3))}</span>`};
+function kind(w){const s=tn(w).toLowerCase();if(has(w,'US1','REST','BAR')||/restaur|barow/.test(s))return'rest';if(has(w,'WSYP','WSYP1','WSYP2')||/sypial/.test(s))return'sleep';if(has(w,'WLEZ','WLEZ1','WLEZ2')||/leżen/.test(s))return'couch';
+ const a=has(w,...K1),b=has(w,...K2);return a&&b?'mix':a?'1':b?'2':'any'}
+const label=w=>{const k=kind(w),c=has(w,...K1)?'klasa 1':has(w,...K2)?'klasa 2':'';return k=='rest'&&c?'WARS, '+c:k=='any'?tn(w):K[k][1]};
+const full=w=>'Wagon '+label(w).replace(/^wagon$/,'').replace('klasa','klasy').replace('do leżenia','z miejscami do leżenia');
+const K={any:['',''],1:['#f2b600','klasa 1'],2:['','klasa 2'],mix:['#f2b600','klasa 1 i 2'],rest:['#d8232a','WARS'],sleep:['#5a3fa0','sypialny'],couch:['#1c7ed6','do leżenia'],loco:['','lokomotywa']};
+const bog=x=>`<path d="M${x-17} 60H${x+17}V63H${x-17}Z" fill="#30343b"/><circle cx="${x-10}" cy="65" r="5" fill="#30343b"/><circle cx="${x+10}" cy="65" r="5" fill="#30343b"/><circle cx="${x-10}" cy="65" r="1.8" fill="#aab2bd"/><circle cx="${x+10}" cy="65" r="1.8" fill="#aab2bd"/>`;
+const svg=x=>`<svg viewBox="0 0 164 72" aria-hidden="true">${x}</svg>`,glass=(a,b,n,g=5)=>{const w=(b-a-(n-1)*g)/n;return Array.from({length:n},(_,i)=>`<rect x="${a+i*(w+g)}" y="25" width="${w}" height="14" rx="2.5" fill="#7fa3c4"/>`).join('')};
+const door=x=>`<rect x="${x}" y="22" width="11" height="37" rx="2" fill="#f0b400"/><rect x="${x+2.5}" y="26" width="6" height="13" rx="1.5" fill="#17202c"/>`;
+// wagon: osobne pudło, harmonia między wagonami
+function coach(k){const c=K[k][0];return svg(`<path d="M0 24H5V58H0ZM159 24H164V58H159Z" fill="#30343b"/><rect x="4" y="12" width="156" height="49" rx="6" fill="#f7f8fa" stroke="#30343b" stroke-width="1.5"/><path d="M5 47H159V55Q159 60 154 60H10Q5 60 5 55Z" fill="#1f3f75"/><path d="M10 12Q12 8 18 8H146Q152 8 154 12Z" fill="#8b94a1"/>${c?`<path d="M22 15H${k=='mix'?82:142}V19H22Z" fill="${c}"/>`:''}<rect x="22" y="22" width="120" height="20" rx="4" fill="#17202c"/>${glass(26,138,k=='rest'?4:k=='sleep'||k=='couch'?9:6)}${door(8)}${door(145)}${bog(32)}${bog(132)}`)}
+const loco=()=>svg(`<path d="M46 11V7H118V11" fill="#8b94a1"/><path d="M159 44H164V56H159Z" fill="#30343b"/><path d="M18 11H146Q152 11 154 16L160 36V56Q160 61 155 61H9Q4 61 4 56V36L10 16Q12 11 18 11Z" fill="#1f3f75" stroke="#30343b" stroke-width="1.5"/><path d="M5 45H159V50H5Z" fill="#f0b400"/><path d="M14 17H26V34H8ZM150 17H138V34H156Z" fill="#17202c"/><path d="M16 20H23V31H12ZM148 20H141V31H152Z" fill="#7fa3c4"/><path d="M46 20H118V38H46Z" fill="#17325f"/><path d="M50 24H114M50 29H114M50 34H114" stroke="#8b94a1" stroke-width="1.5"/><circle cx="9" cy="41" r="2.2" fill="#fff"/><circle cx="155" cy="41" r="2.2" fill="#fff"/>${bog(36)}${bog(128)}`);
+// EZT: jedna ciągła bryła, opływowe czoła, osłonięte wózki
+function emu(k,first,last,type){const c=K[k][0],L=type=='ED250'?62:type=='ED74'?26:38,cab=first||last,one=first&&last;
+ const nose=`M154 9H${L}Q${L*.45} 11 ${L*.2} 34Q2 44 3 54Q4 62 12 62H154Q158 62 158 58V13Q158 9 154 9Z`,mid='M10 9H154Q158 9 158 13V58Q158 62 154 62H10Q6 62 6 58V13Q6 9 10 9Z',id='e'+(cab?L:0)+k;
+ const a=cab?L+18:14,g=svg(`<g${last&&!first?' transform="matrix(-1 0 0 1 164 0)"':''}><defs><clipPath id="${id}"><path d="${cab?nose:mid}"/></clipPath></defs>${one?'':'<path d="M157 16H164V58H157Z" fill="#30343b"/><path d="M161 16V58" stroke="#8b94a1"/>'}${cab?'':'<path d="M0 16H7V58H0Z" fill="#30343b"/><path d="M3 16V58" stroke="#8b94a1"/>'}<g clip-path="url(#${id})"><path d="M0 0H164V72H0Z" fill="#f7f8fa"/><path d="M0 9H164V13H0Z" fill="#8b94a1"/><path d="M0 48H164V62H0Z" fill="#1f3f75"/><path d="M0 46H164V49H0Z" fill="#f0b400"/>${cab?`<path d="M0 62V40L${L*.2} 34H${L*.6}L${L+4} 49H164V62Z" fill="#1f3f75"/><path d="M${L*.28} 32L${L*.62} 14H${L+2}V32Z" fill="#17202c"/><path d="M${L*.42} 29L${L*.68} 17H${L-3}V29Z" fill="#7fa3c4"/>`:''}<path d="M${cab?L+6:0} 21H164V42H${cab?L+6:0}Z" fill="#17202c"/>${glass(a+(cab?4:10),149,cab?(L>50?3:4):6)}${c?`<path d="M${a} 15H${k=='mix'?(a+150)/2:150}V18.5H${a}Z" fill="${c}"/>`:''}${door(cab?L+7:10)}</g><path d="${cab?nose:mid}" fill="none" stroke="#30343b" stroke-width="1.5"/>${cab?`<circle cx="${L*.2+3}" cy="43" r="2.2" fill="#fff"/>`:''}${[cab?L*.4+20:30,134].map(x=>`<path d="M${x-18} 62H${x+18}L${x+14} 67H${x-14}Z" fill="#30343b"/><circle cx="${x-8}" cy="66" r="4" fill="#30343b"/><circle cx="${x+8}" cy="66" r="4" fill="#30343b"/>`).join('')}</g>`);return g}
+function draw(){const r=cur,[a,b]=ends(r),cs=srt(r.compositions,'startStationOrder').filter(c=>c.wagons?.length),c=cs[ci]||cs[0]||{},ws=srt(c.wagons,'orderNumber'),v=isT(c),H=heads(ws),m=String(r.name||'').match(/^(.*?)\s*\((P?X?E?X?\d+)\)$/),mid=ws.length&&c.startStationOrder>a?.orderNumber;
+ $('name').textContent=[no(r),m?m[1]:r.name].filter(Boolean).join(' ')||'Pociąg '+r.orderId;$('rel').textContent=stn(a)+' – '+stn(b);
+ $('veh').textContent=about(r,c,ws);
+ $('meta').textContent=[a&&b&&t(a.departureTime)?`${t(a.departureTime)} – ${t(b.arrivalTime)}`:'',m?'linia '+m[2]:'',ws.length?(v?'członów: ':'wagonów: ')+ws.length:'',has(c,'REZO')||ws.some(w=>has(w,'REZO'))?'rezerwacja obowiązkowa':'',c.length?String(c.length).replace('.',',')+' m':'',c.comment].filter(Boolean).join(', ');
+ $('tabs').innerHTML=cs.length>1?cs.map((x,i)=>`<button data-c="${i}" aria-pressed="${i==ci}">od: ${esc(x.startStationName||dT[x.startStationId]||'odcinek '+(i+1))}${x.operatingDates?.length?' ('+esc(x.operatingDates[0])+(x.operatingDates.length>1?' i inne dni':'')+')':''}</button>`).join(''):'';
+ const all=[...new Set(ws.flatMap(svs))];if(!all.includes(svc))svc=null;
+ $('svc').innerHTML=all.map(s=>`<button data-s="${esc(s)}" aria-pressed="${s==svc}">${ico(s)}${esc(sn(s))}</button>`).join('');
+ $('svh').hidden=!all.length;$('dir').textContent=ws.length?'← kierunek jazdy'+(mid&&cs.length<2?', skład od stacji '+(dT[c.startStationId]||c.startStationName||stn(r.stations.find(s=>s.orderNumber==c.startStationOrder))):''):'';
+ const ex=svs(c).filter(s=>!ws.some(w=>svs(w).some(x=>sn(x)==sn(s))));$('ex').textContent=ex.length?'W pociągu także: '+ex.map(sn).join(', '):'';
+ $('train').innerHTML=(ws.length&&!v?`<div class="w ${svc?'off':''}">${loco()}<small>lokomotywa</small></div>`:'')+ws.map((w,i)=>{const k=kind(w);return`<button class="w ${svc&&!w.services?.includes(svc)?'off':''}" data-w="${i}" aria-label="${esc([w.handNumber&&'numer '+w.handNumber,full(w),...svs(w).map(sn)].filter(Boolean).join(', '))}">${v?emu(k,H[i].L,H[i].R,r.commercialCategorySymbol=='EIP'?'ED250':''):coach(k)}<span class="num">${esc(w.handNumber||'–')}</span><small>${esc(label(w))}</small><span class="ic">${svs(w).map(s=>ico(s,s==svc)).join('')}</span></button>`}).join('');
+ $('rows').innerHTML=ws.map((w,i)=>{const o=w.originStationName||dT[w.originStationId],d=w.destinationStationName||dT[w.destinationStationId];return`<li id="r${i}"><span class="num">${esc(w.handNumber||'–')}</span><div><b>${esc(full(w))}</b><p>${svs(w).map(s=>`<span class="s">${ico(s)}${esc(sn(s))}</span>`).join('')}</p>${o&&d&&(o!=stn(a)||d!=stn(b))?`<p class="mut">Jedzie: ${esc(o)} – ${esc(d)}</p>`:''}</div></li>`}).join('');stops()}
+// schematy stacji z OpenStreetMap: rzędy peronów (p) i torów (t) w kolejności w poprzek stacji
+let PM={},open=null;fetch('perony.json').then(x=>x.json()).then(x=>{PM=x;$('mh').hidden=false;if(cur)stops()}).catch(()=>{});
+const ROM={i:'1',ii:'2',iii:'3',iv:'4',v:'5',vi:'6',vii:'7',viii:'8',ix:'9',x:'10'};
+const nn=x=>{x=String(x??'').toLowerCase().replace(/\s/g,'');const m=x.match(/^([ivx]+)([a-z]?)$/);return m&&ROM[m[1]]?ROM[m[1]]+m[2]:x.replace(/^0+/,'')};
+function plan(s){const m=PM[s.stationId];if(!m)return'';const sides=[];for(const k of['arrival','departure']){const p=s[k+'Platform'],q=s[k+'Track'];if((p||q)&&!sides.some(x=>x.p==p&&x.q==q))sides.push({p,q})}
+ const R=m.r,on=new Set(),me=new Set(),miss=[];
+ for(const x of sides){const ps=R.map((r,i)=>i).filter(i=>R[i][0]=='p'&&R[i][1]==nn(x.p)&&x.p),ts=R.map((r,i)=>i).filter(i=>R[i][0]=='t'&&R[i][1]==nn(x.q)&&x.q);ps.forEach(i=>me.add(i));
+  if(ts.length)on.add(ts.sort((a,b)=>Math.min(...ps.map(p=>Math.abs(p-a)),99)-Math.min(...ps.map(p=>Math.abs(p-b)),99))[0]);else if(x.q)miss.push(x.q)}
+ const X=v=>58+v/100*272,W=340;let y=30,o='';const bar=(v,yy)=>`<rect x="${X(m.b[1])}" y="${yy}" width="${Math.max(64,X(m.b[2])-X(m.b[1]))}" height="18" fill="none" stroke="var(--mut)"/><text class="q" x="${X(m.b[1])+6}" y="${yy+13}">dworzec</text>`;
+ if(m.b&&m.b[0]<0){o+=bar(0,y-6);y+=20}
+ R.forEach((r,i)=>{const [k,n,a,b]=r;if(k=='p'){const w=Math.max(X(b)-X(a),14),l=n?(w>62?'peron '+n:n):'';o+=`<rect class="pf${me.has(i)?' me':''}" x="${X(a)}" y="${y}" width="${w}" height="24" rx="3"${me.has(i)?' stroke="var(--ink)" stroke-width="1.5"':''}/><text x="${X(a)+w/2}" y="${y+17}" text-anchor="middle">${esc(l)}</text>`;y+=28}
+  else{const h=on.has(i)?30:19,c=y+h/2-1;o+=`<path class="tr${on.has(i)?' on':''}" d="M${X(a)} ${c}H${X(b)}"/><text class="${on.has(i)?'rt':'q'}" x="50" y="${c+4.5}" text-anchor="end">${n?(on.has(i)?'tor ':'')+esc(n):''}</text>`;
+   if(on.has(i)){const p=[...me].sort((u,v)=>Math.abs(u-i)-Math.abs(v-i))[0],u=p==null?a:Math.max(a,R[p][2]),v=p==null?b:Math.min(b,R[p][3]),z=X((u+v)/2),L=Math.min(120,Math.max(56,(X(v)-X(u))*.6));
+    o+=`<path class="trn" d="M${z-L/2+9} ${c-10}H${z+L/2-9}Q${z+L/2-2} ${c-9} ${z+L/2} ${c+9}H${z-L/2}Q${z-L/2+2} ${c-9} ${z-L/2+9} ${c-10}Z"/><text class="tt" x="${z}" y="${c+4}" text-anchor="middle">pociąg</text>`}y+=h}});
+ if(m.b&&m.b[0]>0){o+=bar(0,y+4);y+=26}
+ const A=m.a*Math.PI/180,sc=[500,200,100,50].find(v=>v<=m.l*.45)||20,sw=sc/m.l*272;
+ const txt=sides.map(x=>[x.p&&'peron '+x.p,x.q&&'tor '+x.q].filter(Boolean).join(', ')).join(' / ');
+ return`<p><b style="font-weight:600">${esc(txt||'Bez podanego peronu')}</b></p>${miss.length?`<p class="mut">Toru ${esc(miss.join(' i '))} nie ma na mapce, więc zaznaczony jest ${me.size?'tylko peron':'brak: peronu też nie ma w OpenStreetMap'}.</p>`:''}<svg viewBox="0 0 ${W} ${y+26}" role="img" aria-label="${esc('Schemat stacji '+stn(s)+': '+txt)}"><g transform="translate(${W-16} 14) rotate(${m.a})"><path d="M0 -10L4 1H-4Z" fill="var(--ink)"/><path d="M0 0V9" stroke="var(--ink)" stroke-width="2"/></g><text class="q" x="${W-30}" y="18" text-anchor="end">północ</text>${o}<path d="M58 ${y+10}v5H${58+sw}v-5" fill="none" stroke="var(--mut)"/><text class="q" x="${64+sw}" y="${y+17}">${sc} m</text></svg><p class="mut" style="font-size:13px">Schemat z danych © autorów OpenStreetMap. Odstępy w poprzek torów i miejsce pociągu wzdłuż peronu są umowne.</p>`}
+$('stops').onclick=e=>{if(e.target.closest('.map'))return;const l=e.target.closest('li.has');if(l){const i=l.dataset.o;open=open==i?null:i;const y=l.getBoundingClientRect().top;stops();scrollBy(0,$('stops').querySelector(`[data-o="${i}"]`).getBoundingClientRect().top-y);$('stops').querySelector(`[data-o="${i}"] .mb`).focus({preventScroll:true})}};
+function stops(){const r=cur,l=srt(r.stations,'orderNumber'),d0=l[0]?.departureDay??0,cs=srt(r.compositions,'startStationOrder').filter(c=>c.wagons?.length),
+  day=x=>(x??0)>d0?` <span class="mut">+${(x??0)-d0}</span>`:'';
+ $('stops').innerHTML=l.map((s,i)=>{const a=t(s.arrivalTime),d=t(s.departureTime),p=s.departurePlatform||s.arrivalPlatform,tr=s.departureTrack||s.arrivalTrack,c=i&&cs.some(c=>c.startStationOrder==s.orderNumber);
+  const M=PM[s.stationId]&&(p||tr)&&p!='BUS',O=M&&open==s.orderNumber;return`<li class="${c?'chg':''}${M?' has':''}" data-o="${esc(s.orderNumber)}"><div class="t">${a&&d&&a!=d?`<span class="mut">${esc(a)}</span>`:''}<b>${esc(d||a||'–')}</b></div><i></i><div>${M?`<button class="mb" aria-expanded="${!!O}" aria-label="Mapka peronów: ${esc(stn(s))}">Mapka</button>`:''}<p><b style="font-weight:600;font-size:18px">${esc(stn(s))}</b>${day(s.departureTime?s.departureDay:s.arrivalDay)}</p><p class="mut">${[p?'peron '+esc(p):'',tr?'tor '+esc(tr):'',s.stopTypeName?esc(s.stopTypeName):''].filter(Boolean).join(', ')}</p>${c?`<em>${cs.length>1?'Od tej stacji inny skład':'Skład na rysunku obowiązuje od tej stacji'}</em>`:''}</div>${O?`<div class="map">${plan(s)}</div>`:''}</li>`}).join('')||'<li>Brak stacji w danych.</li>'}
+$('sw').onclick=e=>{const b=e.target.closest('button');if(b){document.querySelector('main').classList.toggle('tt',!!b.dataset.v);for(const x of $('sw').children)x.setAttribute('aria-pressed',x==b)}};
+const nrm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ł/g,'l');let hits=[];
+function list(){const q=nrm($('q').value).split(/\s+/).filter(Boolean);hits=R.filter(r=>{const s=nrm([no(r),r.name,...(r.stations||[]).map(stn)].join(' '));return q.every(x=>s.includes(x))});
+ $('list').innerHTML=hits.slice(0,40).map((r,i)=>{const[a,b]=ends(r);return`<button data-i="${i}" aria-current="${r==cur}"><span class="num">${esc(no(r)||r.orderId)}</span><span><b>${esc(r.name)}</b><br>${esc(stn(a))} – ${esc(stn(b))}${a?.departureTime?', '+esc(t(a.departureTime)):''}</span></button>`}).join('')+(hits.length>40?`<p class="mut">Pokazuję 40 z ${hits.length}. Doprecyzuj wyszukiwanie.</p>`:hits.length?'':'<p>Nie ma takiego pociągu w tych danych.</p>')}
+const src=x=>{$('src').textContent='Rozkład i składy PLK na '+(per||'nieznany dzień')+(x?', z pliku '+x:'');$('back').hidden=!x;draw();list()};
+// zapis wczytanego pliku w tej przeglądarce
+const db=(m,f)=>new Promise((ok,no)=>{const o=indexedDB.open('sklady',1);o.onupgradeneeded=()=>o.result.createObjectStore('d');o.onerror=no;o.onsuccess=()=>{const q=f(o.result.transaction('d',m).objectStore('d'));q.onsuccess=()=>ok(q.result);q.onerror=no}});
+$('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('msg').textContent='Wczytuję…';try{const d=JSON.parse(await f.text());load(d);$('q').value='';src(f.name);$('msg').textContent='Wczytano pociągów: '+R.length;scrollTo(0,0);db('readwrite',s=>s.put({n:f.name,d},'last')).catch(()=>{$('msg').textContent+='. Nie udało się zapisać pliku na później.'})}catch(x){$('msg').textContent=x instanceof SyntaxError?'To nie jest poprawny plik JSON.':x.message}e.target.value=''};
+$('back').onclick=()=>{own();$('msg').textContent='';try{db('readwrite',s=>s.delete('last')).catch(()=>{})}catch{}};
+const show=x=>{$('list').hidden=!x;if(x)list()};$('q').oninput=$('q').onfocus=()=>show(1);
+$('q').onkeydown=e=>{if(e.key=='Escape')show(0);if(e.key=='Enter')$('list').querySelector('button')?.click()};
+addEventListener('pointerdown',e=>{if(!e.target.closest('#find'))show(0)});$('find').onfocusout=e=>{if(e.relatedTarget&&!$('find').contains(e.relatedTarget))show(0)};
+$('list').onclick=e=>{const b=e.target.closest('[data-i]');if(b){cur=hits[b.dataset.i];ci=0;open=null;svc=null;draw();$('q').value='';$('q').blur();show(0);$('train').scrollLeft=0}};
+$('tabs').onclick=e=>{const b=e.target.closest('[data-c]');if(b){ci=+b.dataset.c;draw()}};
+$('svc').onclick=e=>{const b=e.target.closest('[data-s]');if(b){svc=svc==b.dataset.s?null:b.dataset.s;const x=$('train').scrollLeft;draw();$('train').scrollLeft=x}};
+$('train').onclick=e=>{const b=e.target.closest('[data-w]');if(b){$('sw').lastChild.click();document.querySelectorAll('#rows .on').forEach(x=>x.classList.remove('on'));const r=$('r'+b.dataset.w);r.classList.add('on');r.scrollIntoView({block:'center',behavior:'smooth'})}};
+let OWN;const own=async()=>{OWN??=await(await fetch('dane.json',{cache:'no-cache'})).json();load(OWN);src()};
+(async()=>{let x;
+ try{await own()}catch{$('name').textContent='Nie udało się wczytać danych';$('rel').textContent='Odśwież stronę za chwilę.'}})();
+}
+</script>
+<script type="module">const h=self.claude?.hot,q=document.getElementById('q');h?.snapshot?.(()=>({q:q.value}));h?.ready?.(d=>{if(d?.q){q.value=d.q;}})</script>
+</body></html>
